@@ -1,0 +1,379 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>{% block title %}Сервис Опросов{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'surveys/style.css' %}">
+</head>
+<body>
+
+    
+    <header class="header">
+        <div class="container-header-nav">
+            <a href="{% url 'index' %}" class="logo">
+                <span class="logo-text">Опросник</span>
+                <div class="logo-drops"></div>
+            </a>
+            <nav class="container-nav">
+                {% if user.is_authenticated %}
+                    <span class="user-info">Привет, {{ user.username }}!</span>
+                    <a href="{% url 'profile' %}" class="btn-nav-profile">Профиль</a>
+                    <form action="{% url 'logout' %}" method="post" style="display:inline;">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-logout">Выйти</button>
+                    </form>
+                {% else %}
+                    <button class="btn-nav" onclick="openModal('loginModal')">Войти</button>
+                    <button class="btn-nav btn-primary" onclick="openModal('registerModal')">Регистрация</button>
+                {% endif %}
+            </nav>
+        </div>
+
+        <div id="createSurveyModal" class="modal">
+        <div class="modal-content" style="width: 70%; max-width: 800px; overflow-y: auto ; overflow-x: hidden; max-height: 750px;">
+            <span class="close" onclick="closeModal('createSurveyModal')">&times;</span>
+            <h2>Создание нового опроса</h2>
+            
+            <form id="surveyForm" method="POST" action="{% url 'create_survey' %}">
+                {% csrf_token %}
+                <input type="text" name="survey_title" placeholder="Название опроса" required style="font-size: 1.2em;">
+                
+                <div id="questionsContainer">
+                    </div>
+                    <div style="margin-top: 20px; display: flex; align-items: center; gap: 15px; flex-wrap: wrap;">
+                        <button type="button"  class="btn-nav" onclick="addQuestion()">+ Добавить вопрос</button>
+                        
+                        <select name="category" required style="padding: 10px; border-radius: 5px; border: 1px solid #ddd; flex-grow: 1; max-width: 200px;">
+                            <option value="" disabled selected>Выбрать категорию</option>
+                            {% for cat in categories %}
+                                <option value="{{ cat.id }}">{{ cat.name }}</option>
+                            {% endfor %}
+                        </select>
+
+                        <button type="submit" class="btn-primary" style="background: #007bff;">Сохранить и опубликовать</button>
+                    </div>
+            </form>
+        </div>
+</div>
+
+
+
+    </header>
+
+    <div id="loginModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal('loginModal')">&times;</span>
+            <h2>Вход</h2>
+            <form action="{% url 'login' %}" method="post">
+                {% csrf_token %}
+                <input type="text" name="username" placeholder="Логин" required>
+                <input type="password" name="password" placeholder="Пароль" required>
+                <button type="submit" class="btn-primary">Войти</button>
+            </form>
+        </div>
+    </div>
+
+    <div id="registerModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeModal('registerModal')">&times;</span>
+            <h2>Регистрация</h2>
+            <form action="{% url 'register' %}" method="post">
+                {% csrf_token %}
+                <input type="text" name="username" placeholder="Придумайте логин" required>
+                <input type="email" name="email" placeholder="Email" required>
+                <input type="password" name="password" placeholder="Пароль" required>
+                <button type="submit" class="btn-primary">Создать аккаунт</button>
+            </form>
+        </div>
+    </div>
+
+    <main class="container">
+        {% if messages %}
+            {% for message in messages %}
+                <div class="alert alert-{{ message.tags }}">
+                    {{ message }}
+                </div>
+            {% endfor %}
+        {% endif %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <script>
+        function openModal(id) { document.getElementById(id).style.display = "block"; }
+        function closeModal(id) { document.getElementById(id).style.display = "none"; }
+        window.onclick = function(event) {
+            if (event.target.className === 'modal') { event.target.style.display = "none"; }
+        }
+
+
+        let questionCount = 0;
+        let optionCounters = {}; 
+
+        function addQuestion() {
+            questionCount++;
+            optionCounters[questionCount] = 0;
+            const container = document.getElementById('questionsContainer');
+
+            let deleteBtn = '';
+            if (questionCount > 1) {
+                deleteBtn = `<button type="button" onclick="removeQuestion(${questionCount})" class="delete-question-btn" style="color: #ff4d4d; border: none; background: none; cursor: pointer; margin-left: 10px;">Удалить вопрос</button>`;
+            }
+
+            const qHtml = `
+                <div class="question-block" id="q_block_${questionCount}" style="border: 1px solid #ddd; padding: 15px; margin-top: 15px; border-radius: 8px; background: #fdfdfd;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <input type="text" name="q_${questionCount}_text" placeholder="Введите текст вопроса..." required style="width: 85%; margin-bottom: 10px;">
+                        ${deleteBtn}
+                    </div>
+                    <div id="q_${questionCount}_options" style="width:100%; margin-left: 8%; margin-top: 10px;"></div>
+                    <button type="button" class="btn-nav" onclick="addOption(${questionCount})" id="q_${questionCount}_btn" style="margin-left: 20px; margin-top: 10px;">
+                        + Добавить вариант ответа
+                    </button>
+                </div>
+            `;
+            container.insertAdjacentHTML('beforeend', qHtml);
+            addOption(questionCount);
+        }
+
+
+        function removeOption(qId, optId) {
+            const optionsContainer = document.getElementById(`q_${qId}_options`);
+            if (optionsContainer.children.length <= 1) {
+                alert('У вопроса должен быть хотя бы один вариант ответа.');
+                return;
+            }
+            const element = document.getElementById(`q_${qId}_optblock_${optId}`);
+            if (element) {
+                element.remove();
+                document.getElementById(`q_${qId}_btn`).style.display = 'inline-block';
+            }
+        }
+
+
+
+        function removeQuestion(id) {
+            const container = document.getElementById('questionsContainer');
+            if (container.children.length <= 1) {
+                alert('Нельзя удалить единственный вопрос. Добавьте хотя бы один вопрос.');
+                return;
+            }
+            const element = document.getElementById(`q_block_${id}`);
+            if (element) {
+                element.remove();
+            }
+        }
+
+        function addOption(qId) {
+            const optionsContainer = document.getElementById(`q_${qId}_options`);
+            const currentOptionsCount = optionsContainer.children.length;
+            
+            if (currentOptionsCount < 10) {
+                optionCounters[qId]++; 
+                const optId = optionCounters[qId];
+                
+                let deleteOptBtn = '';
+                if (currentOptionsCount > 0) {
+                    deleteOptBtn = `<button type="button" onclick="removeOption(${qId}, ${optId})" style="color: #ff4d4d; border: none; background: none; cursor: pointer; font-size: 1.5em; margin-left: 10px; line-height: 1;">&times;</button>`;
+                }
+
+                const optHtml = `
+                    <div id="q_${qId}_optblock_${optId}" style="display: flex; align-items: center; margin-bottom: 8px;">
+                        <input type="text" name="q_${qId}_opt_${optId}" placeholder="Вариант ответа" required style="width: 80%; margin: 0;">
+                        ${deleteOptBtn}
+                    </div>
+                `;
+                optionsContainer.insertAdjacentHTML('beforeend', optHtml);
+                
+                if (currentOptionsCount + 1 >= 10) {
+                    document.getElementById(`q_${qId}_btn`).style.display = 'none';
+                }
+            }
+        }
+
+        function removeQuestion(id) {
+            const element = document.getElementById(`q_block_${id}`);
+            if (element) {
+                element.remove();
+            }
+        }
+
+        function removeOption(qId, optId) {
+            const element = document.getElementById(`q_${qId}_optblock_${optId}`);
+            if (element) {
+                element.remove();
+                document.getElementById(`q_${qId}_btn`).style.display = 'inline-block';
+            }
+        }
+
+
+        const surveyForm = document.getElementById('surveyForm');
+        if (surveyForm) {
+            surveyForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+
+                const questionBlocks = document.querySelectorAll('.question-block');
+                if (questionBlocks.length === 0) {
+                    alert('Добавьте хотя бы один вопрос.');
+                    return;
+                }
+                let hasEmptyOptions = false;
+                for (let i = 0; i < questionBlocks.length; i++) {
+                    const block = questionBlocks[i];
+                    const optionInputs = block.querySelectorAll('input[name*="_opt_"]');
+                    if (optionInputs.length === 0) {
+                        alert('У каждого вопроса должен быть хотя бы один вариант ответа.');
+                        return;
+                    }
+                }
+
+                const formData = new FormData(surveyForm);
+                
+                try {
+                    const response = await fetch(surveyForm.action, {
+                        method: 'POST',
+                        body: formData,
+                        headers: {
+                            'X-Requested-With': 'XMLHttpRequest'
+                        }
+                    });
+                    
+                    const data = await response.json();
+                    
+                    if (data.success) {
+                        closeModal('createSurveyModal');
+                        window.location.href = data.redirect_url;
+                    } else {
+                        const text = await response.text();
+                        console.error('Server error:', text);
+                        alert('Ошибка сервера. Пожалуйста, проверьте консоль или попробуйте позже.');
+                        showModalErrors(data.errors);
+                    }
+                } catch (error) {
+                    console.error('Ошибка:', error);
+                    alert('Произошла ошибка при отправке. Попробуйте позже.');
+                }
+            });
+        }
+
+        function showModalErrors(errors) {
+            const oldErrorBlock = document.querySelector('#createSurveyModal .form-errors');
+            if (oldErrorBlock) oldErrorBlock.remove();
+            
+            const errorDiv = document.createElement('div');
+            errorDiv.className = 'form-errors';
+            errorDiv.style.cssText = 'background: #ffebee; color: #c62828; padding: 10px; border-radius: 5px; margin-bottom: 15px;';
+            errorDiv.innerHTML = '<strong>Ошибка:</strong><ul>' + errors.map(e => `<li>${e}</li>`).join('') + '</ul>';
+            
+            const modalContent = document.querySelector('#createSurveyModal .modal-content');
+            const title = modalContent.querySelector('h2');
+            title.insertAdjacentElement('afterend', errorDiv);
+            
+            errorDiv.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+
+
+
+    </script>
+
+
+
+    <div class="background-blocks"></div>
+
+    <script>
+        function createBackgroundBlocks() {
+            const container = document.createElement('div');
+            container.className = 'background-blocks';
+            document.body.appendChild(container);
+
+            const blocksCount = Math.floor(window.innerWidth * window.innerHeight / 8000);
+            const finalCount = Math.min(blocksCount, 150); 
+
+            for (let i = 0; i < finalCount; i++) {
+                const block = document.createElement('div');
+                block.classList.add('bg-block');
+
+                const size = Math.floor(Math.random() * 80) + 30;
+                block.style.width = size + 'px';
+                block.style.height = size + 'px';
+
+                block.style.left = Math.random() * 100 + '%';
+                block.style.top = Math.random() * 100 + '%';
+
+                const duration = Math.random() * 10 + 5; 
+                const delay = Math.random() * -20;       
+                block.style.animation = `float ${duration}s infinite ease-in-out ${delay}s`;
+
+                const hue = Math.random() * 360;
+                const sat = 20 + Math.random() * 30;   
+                const light = 70 + Math.random() * 20; 
+                block.style.backgroundColor = `hsl(${hue}, ${sat}%, ${light}%)`;
+                
+                block.style.opacity = 0.15 + Math.random() * 0.2;
+
+                container.appendChild(block);
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', createBackgroundBlocks);
+        
+        window.addEventListener('resize', () => {
+            const oldContainer = document.querySelector('.background-blocks');
+            if (oldContainer) oldContainer.remove();
+            createBackgroundBlocks();
+        });
+
+
+        function initLogoDrops() {
+            const logo = document.querySelector('.logo');
+            if (!logo) return;
+            const dropsContainer = logo.querySelector('.logo-drops');
+            if (!dropsContainer) return;
+
+            dropsContainer.innerHTML = '';
+            
+            const width = logo.offsetWidth;
+            const height = logo.offsetHeight;
+            const area = width * height;
+            let count = Math.floor(area / 1800);
+            count = Math.min(count, 15);
+            count = Math.max(count, 6);
+            
+            for (let i = 0; i < count; i++) {
+                const drop = document.createElement('div');
+                drop.classList.add('drop');
+                
+                const size = 15 + Math.random() * 30;
+                drop.style.width = size + 'px';
+                drop.style.height = size + 'px';
+                
+                drop.style.left = Math.random() * 100 + '%';
+                drop.style.top = Math.random() * 100 + '%';
+                
+                const duration = 4 + Math.random() * 5;
+                const delay = Math.random() * 5;
+                drop.style.animation = `float ${duration}s infinite ease-in-out ${delay}s`;
+                
+                const hue = 200 + Math.random() * 60;   
+                drop.style.background = `radial-gradient(circle, rgba(255,255,255,0.9), hsla(${hue}, 70%, 70%, 0.5))`;
+                
+                dropsContainer.appendChild(drop);
+            }
+        }
+
+        // Вызываем после загрузки страницы
+        window.addEventListener('DOMContentLoaded', initLogoDrops);
+
+        let resizeTimer;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                initLogoDrops();
+            }, 200);
+        });
+
+    </script>
+
+</body>
+</html>

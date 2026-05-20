@@ -1,0 +1,126 @@
+{% extends 'surveys/base.html' %}
+
+{% block content %}
+<div class="container">
+    <h1>Статистика: {{ survey.title }}</h1>
+    <a href="{% url 'profile' %}" class="btn-nav">← Назад</a>
+
+    <div class="stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)); gap: 20px; margin-top: 20px;">
+        {% for item in questions_data %}
+            <div class="stats-card" style="background: white; padding: 20px; border-radius: 12px; border: 1px solid #ddd; text-align: center;">
+                <h3>{{ item.question_text }}</h3>
+                
+                <div style="position: relative; display: inline-block;">
+                    <canvas id="canvas-{{ forloop.counter }}" width="300" height="300"></canvas>
+                    <div id="tooltip-{{ forloop.counter }}" style="position: absolute; display: none; background: rgba(0,0,0,0.8); color: white; padding: 5px 10px; border-radius: 4px; pointer-events: none; font-size: 14px; white-space: nowrap; z-index: 10;"></div>
+                </div>
+
+                <div id="legend-{{ forloop.counter }}" style="text-align: left; margin-top: 15px; font-size: 0.9em;"></div>
+            </div>
+        {% endfor %}
+    </div>
+</div>
+
+<script>
+function drawPieChart(canvasId, tooltipId, legendId, data) {
+    const canvas = document.getElementById(canvasId);
+    const ctx = canvas.getContext('2d');
+    const tooltip = document.getElementById(tooltipId);
+    const legend = document.getElementById(legendId);
+    
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const radius = Math.min(centerX, centerY) - 20;
+
+    const totalVotes = data.votes.reduce((a, b) => a + b, 0);
+    let startAngle = 0;
+
+    const colors = ['#ff7675', '#74b9ff', '#55efc4', '#ffeaa7', '#a29bfe', '#fab1a0', '#00cec9'];
+    
+    const sectors = [];
+
+
+    data.labels.forEach((label, i) => {
+        const sliceAngle = totalVotes > 0 ? (data.votes[i] / totalVotes) * 2 * Math.PI : 0;
+        const endAngle = startAngle + sliceAngle;
+        const color = colors[i % colors.length];
+
+        const gapSize = 5; 
+        const midAngle = startAngle + (sliceAngle / 2); 
+        
+        const dx = Math.cos(midAngle) * gapSize;
+        const dy = Math.sin(midAngle) * gapSize;
+
+        ctx.beginPath();
+        ctx.moveTo(centerX + dx, centerY + dy);
+        ctx.arc(centerX + dx, centerY + dy, radius, startAngle, endAngle);
+        ctx.closePath();
+        
+        ctx.fillStyle = color;
+        ctx.fill();
+
+        sectors.push({ 
+            startAngle, 
+            endAngle, 
+            label, 
+            count: data.votes[i], 
+            color,
+            dx, dy 
+        });
+
+        legend.innerHTML += `
+            <div style="margin-bottom: 5px;">
+                <span style="display:inline-block; width:12px; height:12px; background:${color}; margin-right:5px;"></span>
+                ${label}: <strong>${data.votes[i]}</strong>
+            </div>
+        `;
+
+        startAngle = endAngle;
+    });
+
+
+
+    canvas.onmousemove = function(e) {
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left - centerX;
+        const y = e.clientY - rect.top - centerY;
+        
+        let angle = Math.atan2(y, x);
+        if (angle < 0) angle += 2 * Math.PI;
+
+        const dist = Math.sqrt(x*x + y*y);
+        let hoveredSector = null;
+
+        if (dist < radius) {
+            hoveredSector = sectors.find(s => angle >= s.startAngle && angle <= s.endAngle);
+        }
+
+        if (hoveredSector) {
+            canvas.style.cursor = 'pointer';
+            tooltip.style.display = 'block';
+            tooltip.style.left = (e.clientX - rect.left + 10) + 'px';
+            tooltip.style.top = (e.clientY - rect.top + 10) + 'px';
+            tooltip.style.innerText = `${hoveredSector.label}: ${hoveredSector.count} чел.`;
+            tooltip.textContent = tooltip.style.innerText;
+        } else {
+            canvas.style.cursor = 'default';
+            tooltip.style.display = 'none';
+        }
+    };
+}
+
+window.onload = function() {
+    {% for item in questions_data %}
+    drawPieChart(
+        'canvas-{{ forloop.counter }}', 
+        'tooltip-{{ forloop.counter }}',
+        'legend-{{ forloop.counter }}',
+        {
+            labels: {{ item.labels|safe }},
+            votes: {{ item.votes|safe }}
+        }
+    );
+    {% endfor %}
+};
+</script>
+{% endblock %}

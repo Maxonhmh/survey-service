@@ -1,0 +1,188 @@
+
+{% extends 'surveys/base.html' %}
+
+{% block title %}Галерея опросов{% endblock %}
+
+{% block content %}
+<div class="gallery-header">
+    <h1>Все доступные опросы</h1>
+    <p>Выберите интересующую тему и поделитесь своим мнением</p>
+</div>
+
+
+<div class="category-carousel-wrapper" id="categoryCarousel">
+  <div class="category-carousel-lane" id="carouselLane">
+    <div class="category-group" id="originalGroup">
+      <a href="{% url 'index' %}" class="category-card {% if not current_category %}active{% endif %}">
+        Все категории
+      </a>
+      {% for cat in categories %}
+        <a href="{% url 'index' %}?category={{ cat.id }}"
+           class="category-card {% if current_category == cat.id|stringformat:'s' %}active{% endif %}">
+          {{ cat.name }}
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div style="text-align: center; margin-top: -20px; margin-bottom: 30px;">
+    <button type="button" class="btn-all-categories" onclick="toggleAllCategories()">
+        Показать все категории <span id="arrow-icon">▼</span>
+    </button>
+</div>
+
+<div id="fullCategoryGrid" class="full-category-grid">
+    <div class="grid-container">
+        <a href="{% url 'index' %}" class="grid-item {% if not current_category %}active{% endif %}">
+            Все категории
+        </a>
+        {% for cat in categories %}
+            <a href="{% url 'index' %}?category={{ cat.id }}" class="grid-item {% if current_category == cat.id|stringformat:'s' %}active{% endif %}">
+                {{ cat.name }}
+            </a>
+        {% endfor %}
+    </div>
+</div>
+
+
+<div class="survey-grid">
+    {% for survey in surveys %}
+        <div class="survey-card">
+            <div class="card-content">
+                <span class="card-date">{{ survey.created_at|date:"d M Y" }}</span>
+                <h3 class="card-title">{{ survey.title }}</h3>
+                <div class="card-author">
+                    <div class="author-avatar">{{ survey.author.user.username|first|upper }}</div>
+                    <span>Автор: <strong>{{ survey.author.user.username }}</strong></span>
+                </div>
+            </div>
+            <div class="card-footer">
+                {% if user.is_authenticated %}
+                    <a href="{% url 'survey_detail' survey.id %}" class="btn-primary card-btn">Пройти опрос</a>
+                {% else %}
+                    <button onclick="alert('Чтобы проголосовать, пожалуйста, войдите в аккаунт или зарегистрируйтесь.'); openModal('loginModal');" class="btn-primary card-btn" style="border: none; cursor: pointer; width: 100%; font-family: inherit; font-size: 1rem;">
+                        Пройти опрос
+                    </button>
+                {% endif %}
+                
+                {% if user.is_staff %}
+                <form action="{% url 'delete_survey' survey.id %}" method="post" onsubmit="return confirm('Вы уверены, что хотите удалить этот опрос как администратор?');" style="margin-top: 10px; display: flex; justify-content: space-between; align-items: center;">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="index">
+                    <p style="font-size: 0.8em; color: #95a5a6; margin: 0;">Голосов: {{ survey.questions.first.vote_set.count|default:0 }}</p>
+                    <button type="submit" class="btn-logout" style="background: #eb4d4b; padding: 5px 10px; border-radius: 5px; border: none; cursor: pointer;">
+                        <span title="Удалить (Админ)">🗑️ Удалить</span>
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+
+        </div>
+    {% empty %}
+        <div class="empty-state">
+            <p>Опросов пока нет. Станьте первым, кто создаст его!</p>
+        </div>
+    {% endfor %}
+</div>
+
+
+<script>
+    function toggleAllCategories() {
+    const grid = document.getElementById('fullCategoryGrid');
+    const arrow = document.getElementById('arrow-icon');
+    
+    if (grid.style.display === "block") {
+        grid.style.display = "none";
+        arrow.innerText = "▼";
+    } else {
+        grid.style.display = "block";
+        arrow.innerText = "▲";
+    }
+}
+</script>
+
+
+<script>
+(function() {
+  const wrapper = document.getElementById('categoryCarousel');
+  if (!wrapper) return;
+  const lane = document.getElementById('carouselLane');
+  const originalGroup = document.getElementById('originalGroup');
+  if (!originalGroup) return;
+
+  lane.innerHTML = '';
+
+  function cloneGroup() {
+    const clone = originalGroup.cloneNode(true);
+    clone.querySelectorAll('.category-card.active').forEach(card => {
+      card.classList.remove('active');
+    });
+    return clone;
+  }
+
+  const leftClone = cloneGroup();
+  const rightClone = cloneGroup();
+  
+  lane.appendChild(leftClone);
+  lane.appendChild(originalGroup);
+  lane.appendChild(rightClone);
+
+  function getGroupWidth() {
+    return originalGroup.getBoundingClientRect().width;
+  }
+
+  let groupWidth = getGroupWidth();
+  let currentTranslate = -groupWidth; 
+  lane.style.transform = `translateX(${currentTranslate}px)`;
+
+  let animFrame = null;
+  let paused = false;
+  let lastTime = null;
+  const SPEED = 50; 
+
+  function animate(now) {
+    if (!lastTime) {
+      lastTime = now;
+      animFrame = requestAnimationFrame(animate);
+      return;
+    }
+
+    if (!paused) {
+      const deltaSec = (now - lastTime) / 1000;
+      let newX = currentTranslate - SPEED * deltaSec;
+
+      if (newX <= -groupWidth * 2) {
+        newX += groupWidth;
+      } else if (newX > -groupWidth) {
+        newX -= groupWidth;
+      }
+
+      currentTranslate = newX;
+      lane.style.transform = `translateX(${currentTranslate}px)`;
+    }
+
+    lastTime = now;
+    animFrame = requestAnimationFrame(animate);
+  }
+
+  animFrame = requestAnimationFrame(animate);
+
+  wrapper.addEventListener('mouseenter', () => { paused = true; });
+  wrapper.addEventListener('mouseleave', () => { 
+    paused = false; 
+    lastTime = null; 
+  });
+
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      groupWidth = getGroupWidth();
+      currentTranslate = -groupWidth;
+      lane.style.transform = `translateX(${currentTranslate}px)`;
+    }, 100);
+  });
+})();
+</script>
+{% endblock %}
